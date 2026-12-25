@@ -162,17 +162,18 @@ impl Analyzer {
         while len <= N {
             let half = len / 2;
             let step = N / len;
-            for start in (0..N).step_by(len) {
-                for j in 0..half {
-                    let (wr, wi) = (self.tw_re[j * step], self.tw_im[j * step]);
-                    let a = start + j;
-                    let b = a + half;
-                    let tr = self.re[b] * wr - self.im[b] * wi;
-                    let ti = self.re[b] * wi + self.im[b] * wr;
-                    self.re[b] = self.re[a] - tr;
-                    self.im[b] = self.im[a] - ti;
-                    self.re[a] += tr;
-                    self.im[a] += ti;
+            // Dilimler ve yineleyicilerle: iç döngüde sınır denetimi kalmaz
+            for (re, im) in self.re.chunks_exact_mut(len).zip(self.im.chunks_exact_mut(len)) {
+                let (ra, rb) = re.split_at_mut(half);
+                let (ia, ib) = im.split_at_mut(half);
+                let w = self.tw_re.iter().step_by(step).zip(self.tw_im.iter().step_by(step));
+                for ((((ra, rb), ia), ib), (&wr, &wi)) in ra.iter_mut().zip(rb).zip(ia).zip(ib).zip(w) {
+                    let tr = *rb * wr - *ib * wi;
+                    let ti = *rb * wi + *ib * wr;
+                    *rb = *ra - tr;
+                    *ib = *ia - ti;
+                    *ra += tr;
+                    *ia += ti;
                 }
             }
             len *= 2;

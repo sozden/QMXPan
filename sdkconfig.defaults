@@ -32,6 +32,11 @@ CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
 
 # USB host: QMX'in birleşik (ses + 2 seri port) tanımlayıcısı 256 bayttan büyük
 CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=2048
+# I/Q paketleri 3'erli değil 8'erli istenir. 3'te kuyruk yalnız ~6 ms'ydi: ekran
+# çizimi ve WiFi çekirdek 0'ı meşgul edince örneklerin dörtte biri kayboluyordu
+CONFIG_UAC_NUM_PACKETS_PER_URB=8
+# WiFi ve ağ tamponları önce PSRAM'den: iç RAM'de ~7 KB kalınca bağlantı aksıyordu
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 
 # İşlemci
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

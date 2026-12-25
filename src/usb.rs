@@ -377,32 +377,38 @@ fn reader(h: usize, ch: usize, sub: usize, stop: Arc<AtomicBool>, stats: Arc<Mut
         if r != 0 && r != esp_idf_svc::sys::ESP_ERR_TIMEOUT {
             std::thread::sleep(Duration::from_millis(20));
         }
+        // Ölçüm toplamları blok içinde f32: işlemcinin f64 birimi yok, her örnekte
+        // f64 kullanmak çekirdeğin önemli bir bölümünü yiyordu
+        let (mut bi, mut bq, mut biq) = (0f32, 0f32, 0f32);
         for f in buf[..got as usize - got as usize % frame].chunks_exact(frame) {
-            let i = sample(&f[..sub], sub) as f64;
-            let q = if ch > 1 { sample(&f[sub..2 * sub], sub) as f64 } else { 0.0 };
+            let i = sample(&f[..sub], sub);
+            let q = if ch > 1 { sample(&f[sub..2 * sub], sub) } else { 0.0 };
             match zdec.as_mut() {
                 Some(z) => {
-                    if let Some((zi, zq)) = z.push(i as f32, q as f32) {
+                    if let Some((zi, zq)) = z.push(i, q) {
                         an.push(zi, zq);
                     }
                 }
-                None => an.push(i as f32, q as f32),
+                None => an.push(i, q),
             }
             if cw_on {
-                if let Some(a) = cw_demod.push(i as f32, q as f32) {
+                if let Some(a) = cw_demod.push(i, q) {
                     cw_dec.push(a);
                 }
             }
             if ft8_on {
-                if let Some(a) = ft8_demod.push(i as f32, q as f32) {
+                if let Some(a) = ft8_demod.push(i, q) {
                     ft8_buf.push(a);
                 }
             }
-            si += i * i;
-            sq += q * q;
-            siq += i * q;
+            bi += i * i;
+            bq += q * q;
+            biq += i * q;
             n += 1;
         }
+        si += bi as f64;
+        sq += bq as f64;
+        siq += biq as f64;
         // FT8 sesini (zaman damgasıyla) çözücü görevine gönder
         // 50 ms'lik parçalar (kuyrukta 64 parça = 3.2 sn tampon)
         if ft8_on && ft8_buf.len() >= 600 {

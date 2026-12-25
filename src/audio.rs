@@ -42,14 +42,50 @@ impl Nco {
     }
 }
 
+/// Karmaşık FIR. Geçmiş iki kez yazılır (pos ve pos + n): son n örnek bellekte hep
+/// bitişiktir, sarma ve sınır denetimi olmadan çarpılır. Süzgeç I/Q okuyucusunun
+/// en pahalı işidir; yavaşlığı aynı çekirdekteki FT8 çözücüsünü bekletir.
+struct Fir {
+    taps: Vec<f32>,
+    /// Ardışık I, Q çiftleri
+    h: Vec<[f32; 2]>,
+    pos: usize,
+}
+
+impl Fir {
+    fn new(taps: Vec<f32>) -> Self {
+        Self { h: vec![[0.0; 2]; taps.len() * 2], taps, pos: 0 }
+    }
+
+    #[inline]
+    fn push(&mut self, i: f32, q: f32) {
+        let n = self.taps.len();
+        self.h[self.pos] = [i, q];
+        self.h[self.pos + n] = [i, q];
+        self.pos += 1;
+        if self.pos == n {
+            self.pos = 0;
+        }
+    }
+
+    /// Süzgeç simetriktir: baştan ve sondan gelen örnekler toplanıp bir kez çarpılır
+    fn out(&self) -> (f32, f32) {
+        let n = self.taps.len();
+        let (a, b) = self.h[self.pos..self.pos + n].split_at(n / 2);
+        let (mut si, mut sq) = (0.0f32, 0.0f32);
+        for ((&t, x), y) in self.taps[..n / 2].iter().zip(a).zip(b.iter().rev()) {
+            si += (x[0] + y[0]) * t;
+            sq += (x[1] + y[1]) * t;
+        }
+        (si, sq)
+    }
+}
+
 /// Karmaşık seyreltici (zoom-FFT girişi): `center` frekansını 0 Hz'e indirir,
 /// ±`48000/(2·decim)` bandı süzüp `decim` kat seyreltir. Kazanç 1.
 pub struct Decim {
     nco: Nco,
-    taps: Vec<f32>,
-    hi: Vec<f32>,
-    hq: Vec<f32>,
-    pos: usize,
+    fir: Fir,
     decim: usize,
     phase: usize,
 }
@@ -66,10 +102,7 @@ impl Decim {
         let fc = 0.45 / decim as f32;
         Self {
             nco: Nco::new(-center, IN_RATE),
-            taps: lowpass(ntaps, fc),
-            hi: vec![0.0; ntaps],
-            hq: vec![0.0; ntaps],
-            pos: 0,
+            fir: Fir::new(lowpass(ntaps, fc)),
             decim,
             phase: 0,
         }
@@ -78,25 +111,13 @@ impl Decim {
     #[inline]
     pub fn push(&mut self, i: f32, q: f32) -> Option<(f32, f32)> {
         let (bi, bq) = self.nco.mix(i, q);
-        self.hi[self.pos] = bi;
-        self.hq[self.pos] = bq;
-        self.pos = (self.pos + 1) % self.taps.len();
+        self.fir.push(bi, bq);
         self.phase += 1;
         if self.phase < self.decim {
             return None;
         }
         self.phase = 0;
-        let n = self.taps.len();
-        let (mut si, mut sq) = (0.0f32, 0.0f32);
-        let mut k = self.pos;
-        for &t in &self.taps {
-            si += self.hi[k] * t;
-            sq += self.hq[k] * t;
-            k += 1;
-            if k == n {
-                k = 0;
-            }
-        }
+        let (si, sq) = self.fir.out();
         Some((si, sq))
     }
 }
@@ -121,10 +142,7 @@ fn lowpass(ntaps: usize, fc: f32) -> Vec<f32> {
 pub struct Demod {
     pre: Nco,
     post: Nco,
-    taps: Vec<f32>,
-    hi: Vec<f32>,
-    hq: Vec<f32>,
-    pos: usize,
+    fir: Fir,
     decim: usize,
     phase: usize,
     /// Otomatik kazanç: çıkışın RMS'ini `target` civarında tutar
@@ -147,14 +165,10 @@ impl Demod {
     /// `tone`: çıkışta `center`ın düşeceği ses frekansı (Hz)
     pub fn new(center: f32, cutoff: f32, decim: usize, tone: f32, target: f32) -> Self {
         let ntaps = 96;
-        let taps = lowpass(ntaps, cutoff / IN_RATE);
         Self {
             pre: Nco::new(-center, IN_RATE),
             post: Nco::new(tone, IN_RATE / decim as f32),
-            hi: vec![0.0; ntaps],
-            hq: vec![0.0; ntaps],
-            taps,
-            pos: 0,
+            fir: Fir::new(lowpass(ntaps, cutoff / IN_RATE)),
             decim,
             phase: 0,
             floor_db: -200.0,
@@ -172,26 +186,14 @@ impl Demod {
     #[inline]
     pub fn push(&mut self, i: f32, q: f32) -> Option<f32> {
         let (bi, bq) = self.pre.mix(i, q);
-        self.hi[self.pos] = bi;
-        self.hq[self.pos] = bq;
-        self.pos = (self.pos + 1) % self.taps.len();
+        self.fir.push(bi, bq);
         self.phase += 1;
         if self.phase < self.decim {
             return None;
         }
         self.phase = 0;
         // Yalnız çıkış örneklerinde süzgeç hesaplanır (çok fazlı seyreltme)
-        let n = self.taps.len();
-        let (mut si, mut sq) = (0.0f32, 0.0f32);
-        let mut k = self.pos;
-        for &t in &self.taps {
-            si += self.hi[k] * t;
-            sq += self.hq[k] * t;
-            k += 1;
-            if k == n {
-                k = 0;
-            }
-        }
+        let (si, sq) = self.fir.out();
         let (re, _) = self.post.mix(si, sq);
         // Kazanç gürültü tabanına göre: 64 örneklik blok gücünün alt zarfı
         // (hızlı iner, çok yavaş çıkar). Sinyal çalarken kazanç sabit kalır;
