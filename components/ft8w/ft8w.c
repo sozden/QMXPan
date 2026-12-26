@@ -200,7 +200,9 @@ int ft8w_decode(ft8w_result_t* out, int max)
         ft8w_result_t* r = &out[n_out++];
         ftx_message_offsets_t offsets;
         if (ftx_message_decode(&msg, &s_hash_if, r->text, &offsets) != FTX_MESSAGE_RC_OK) {
-            snprintf(r->text, sizeof(r->text), "(unpack error)");
+            // Metne çevrilemeyen mesaj atılır; yoksa hata yazısı çağrı işareti sanılıyordu
+            --n_out;
+            continue;
         }
         r->freq_hz = (s_mon.min_bin + cand->freq_offset + (float)cand->freq_sub / wf->freq_osr) / s_mon.symbol_period;
         r->time_sec = (cand->time_offset + (float)cand->time_sub / wf->time_osr) * s_mon.symbol_period;
