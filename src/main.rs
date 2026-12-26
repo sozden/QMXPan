@@ -705,6 +705,7 @@ fn main() -> anyhow::Result<()> {
             if szoom == 1 && last_peaks.elapsed() >= Duration::from_secs(10) {
                 last_peaks = Instant::now();
                 log_peaks(&db, dial);
+                info!("LO: {}", ui.lo_report());
             }
             // S-metre: geçiş bandındaki en güçlü bin (SSB/DIGI varsayılanı 2.7 kHz)
             let (a, b) = ui::passband(&mode, fw).unwrap_or((0, 2700));

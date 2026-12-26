@@ -66,13 +66,13 @@ Download `qmxpan-full-<version>.bin` or `qmxpan-lite-<version>.bin` from the
 [Releases](https://github.com/sozden/QMXPan/releases) page and write it at address `0x0`:
 
 ```bash
-espflash write-bin 0x0 qmxpan-full-0.15.1.bin
+espflash write-bin 0x0 qmxpan-full-0.15.2.bin
 ```
 
 or
 
 ```bash
-esptool.py --chip esp32s3 write_flash 0x0 qmxpan-full-0.15.1.bin
+esptool.py --chip esp32s3 write_flash 0x0 qmxpan-full-0.15.2.bin
 ```
 
 This single-file image also clears the stored settings.

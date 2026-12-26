@@ -51,6 +51,15 @@ const KEY_H: i32 = 30;
 /// CW'de buna QMX'in "CW offset" değeri eklenir (varsayılan 700 Hz):
 /// IF = 12000 + CW offset. Bkz. dsp::IF_HZ.
 pub const LO_OFFSET: i64 = 12_000;
+/// ×1'de LO'nun iki yanında örtülen bin (46.9 Hz/bin): yalnız DC'nin kendisi
+const LO_GAP: usize = 1;
+/// LO'nun gürültü eteğinin düzleştirildiği uzaklık (bin, ±1,1 kHz). Etek 17 m ve
+/// yukarısında, bant gürültüsü düşük olduğu için belirgindir (`Ui::track_lo`)
+const LO_SKIRT: usize = 24;
+/// Eteğin karşılaştırıldığı gürültü: LO_SKIRT'in dışından buraya kadar
+const LO_REF: usize = 40;
+/// Bant değişince eteğin hızlı öğrenildiği kare sayısı (~3 sn)
+const LO_FAST: u32 = 72;
 /// Ekranın yarı genişliği (piksel)
 pub const W_HALF: i64 = W as i64 / 2;
 
@@ -84,9 +93,9 @@ impl View {
             (W as i64 / 2 - self.hz_to_px(self.ofs)) as i32
         }
     }
-    /// LO sızıntısının bastırıldığı "veri yok" bölgesi (±700 Hz ≈ ±12 piksel)
+    /// LO sızıntısının örtüldüğü "veri yok" bölgesi: ortanın iki yanında LO_GAP bin
     pub fn lo_region(&self) -> Option<(usize, usize)> {
-        (self.zoom == 1).then_some((W / 2 - 12, W / 2 + 12))
+        (self.zoom == 1).then_some(((N / 2 - LO_GAP) * W / N, (N / 2 + LO_GAP) * W / N))
     }
     /// Ekranın ortasındaki (x=400) frekans
     pub fn center(&self, dial: u64) -> i64 {
@@ -331,6 +340,10 @@ pub struct Ui {
     ft8_layer: Framebuffer,
     /// CAL ofseti (dB): ızgara etiketleri dBm gösterir
     pub cal: f32,
+    /// LO'dan j bin uzaktaki ortalama seviye, hızlı öğrenme sayacı ve son ayar
+    lo_avg: [f32; LO_REF + 1],
+    lo_fast: u32,
+    lo_dial: u64,
     t_spec_us: u64,
     t_wf_us: u64,
     wf_lines: u32,
@@ -348,6 +361,9 @@ impl Ui {
             spectrum_hidden: false,
             wf_dial: None,
             view: View { zoom: 1, if_hz: LO_OFFSET, ofs: 0 },
+            lo_avg: [f32::NAN; LO_REF + 1],
+            lo_fast: LO_FAST,
+            lo_dial: 0,
             labels: Vec::new(),
             label_hits: Vec::new(),
             ft8_key: "FT8",
@@ -886,16 +902,14 @@ impl Ui {
                 }
             }
         }
-        // LO bölgesi (yalnız ×1'de görünür): koyu zemin üstüne çapraz tarama
+        // LO bölgesi (yalnız ×1'de görünür): ince koyu çizgi
         let v = self.view;
         if let Some((l0, l1)) = v.lo_region() {
             for y in 0..SPEC_H {
                 for x in l0..=l1 {
-                    let hatch = (x + y) % 7 == 0;
-                    bg.buf[y * W + x] = if hatch { th::LO_HATCH } else { th::LO_BG };
+                    bg.buf[y * W + x] = th::LO_BG;
                 }
             }
-            text_c(bg, &F_R11, W as i32 / 2, 14, "LO", th::MU);
         }
         // 10 dB'de bir ızgara çizgisi (etiketleri üst katmanda, iz üstlerini örtmesin)
         for y in grid_rows {
@@ -1027,17 +1041,67 @@ impl Ui {
 
     // ------------------------------------------------------------- kare
 
+    /// LO'nun iki yanındaki gürültü eteğini izler ve kareden çıkarır; böylece
+    /// ortada geniş bir boşluk gerekmez. Etek iki yanda birden görülür: 2 bin'den
+    /// uzakta iki yanın zayıf olanına bakılır, böylece tek yandaki gerçek bir
+    /// sinyal etek sanılmaz. Aynı bin'deki sinyal ve gürültü birlikte iner,
+    /// aralarındaki fark değişmez.
+    #[inline(never)]
+    fn track_lo(&mut self, db: &mut [f32], dial: Option<u64>) {
+        let c = N / 2;
+        // Bant değişti: eteğin yüksekliği de değişir, çabuk öğren
+        if let Some(d) = dial {
+            if d.abs_diff(self.lo_dial) > 300_000 {
+                self.lo_fast = LO_FAST;
+            }
+            self.lo_dial = d;
+        }
+        let k = if self.lo_fast > 0 { 0.15 } else { 0.02 };
+        self.lo_fast = self.lo_fast.saturating_sub(1);
+        for j in 1..=LO_REF {
+            let (l, r) = (db[c - j], db[c + j]);
+            let v = if j <= 2 { (l + r) * 0.5 } else { l.min(r) + 2.0 };
+            let a = &mut self.lo_avg[j];
+            // Adım sınırlı: bant değişirkenki kısa sıçramalar ölçüyü bozmasın
+            *a = if a.is_nan() { v } else { *a + (v - *a).clamp(-8.0, 8.0) * k };
+        }
+        let base = self.lo_base();
+        for j in 1..=LO_SKIRT {
+            let a = &self.lo_avg;
+            let e = if j <= 2 { a[j] } else { (a[j - 1] + a[j] + a[j + 1]) / 3.0 } - base;
+            let e = e.clamp(0.0, 30.0);
+            db[c - j] -= e;
+            db[c + j] -= e;
+        }
+    }
+
+    fn lo_base(&self) -> f32 {
+        let far = &self.lo_avg[LO_SKIRT + 1..=LO_REF];
+        far.iter().sum::<f32>() / far.len() as f32
+    }
+
+    /// Tanı: LO'dan uzaklığa (bin) göre eteğin yüksekliği (dB)
+    pub fn lo_report(&self) -> String {
+        let base = self.lo_base();
+        let v: Vec<String> = [1, 2, 3, 4, 6, 8, 12, 16, 20, 24]
+            .iter()
+            .map(|&j| format!("{j}:{:.0}", self.lo_avg[j] - base))
+            .collect();
+        format!("etek (bin:dB) {}", v.join(" "))
+    }
+
     /// Yeni bir spektrum karesini çizer ve şelaleye bir satır ekler.
     pub fn frame(&mut self, fb: &mut Framebuffer, db: &mut [f32], zoom: u32, dial: Option<u64>) {
         // Büyütme değişirken eski büyütmeyle hesaplanmış kareler atlanır
         if zoom != self.view.zoom {
             return;
         }
-        // ×1'de LO sızıntısını komşu bin'lerin ortalamasıyla ört
+        // ×1'de LO'nun gürültü eteğini düzleştir, DC'yi komşu bin'lerle ört
         if zoom == 1 {
-            let c = N / 2;
-            let edge = (db[c - 17] + db[c - 16] + db[c + 16] + db[c + 17]) / 4.0;
-            for v in &mut db[c - 15..=c + 15] {
+            self.track_lo(db, dial);
+            let (c, w) = (N / 2, LO_GAP);
+            let edge = (db[c - w - 2] + db[c - w - 1] + db[c + w + 1] + db[c + w + 2]) / 4.0;
+            for v in &mut db[c - w..=c + w] {
                 *v = edge;
             }
         }

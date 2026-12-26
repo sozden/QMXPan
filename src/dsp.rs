@@ -53,8 +53,17 @@ pub fn peak_in(db: &[f32], center_hz: f32, bin_hz: f32, lo_hz: i64, hi_hz: i64) 
     db[a..=b].iter().cloned().fold(f32::MIN, f32::max)
 }
 
+/// Pencerenin ortasından uzaklık (örnek)
+#[inline]
+fn mid(n: usize) -> f32 {
+    n as f32 - (N - 1) as f32 / 2.0
+}
+
 pub struct Analyzer {
     win: Vec<f32>,
+    /// Σw ve Σw·t² (t: pencerenin ortasından uzaklık): ağırlıklı doğru uydurmak için
+    win_sum: f32,
+    win_tt: f32,
     norm: f32,
     tw_re: Vec<f32>,
     tw_im: Vec<f32>,
@@ -92,6 +101,8 @@ impl Analyzer {
             .map(|k| ((k as u32).reverse_bits() >> (32 - bits)) as u16)
             .collect();
         let mut a = Self {
+            win_sum: sum,
+            win_tt: win.iter().enumerate().map(|(n, w)| w * mid(n) * mid(n)).sum(),
             norm: 1.0 / (sum * sum),
             win,
             tw_re: (0..N / 2).map(|k| (-2.0 * PI * k as f32 / N as f32).cos()).collect(),
@@ -144,18 +155,29 @@ impl Analyzer {
     }
 
     fn process(&mut self) {
-        // Halkadaki örnekler, eskiden yeniye. ×1'de DC kayması atılır (LO tepesi);
+        // Halkadaki örnekler, eskiden yeniye. ×1'de DC kayması ve onun pencere
+        // boyunca yavaş değişimi (LO tepesi) uydurulan doğruyla atılır;
         // büyütmede 0 Hz ayar frekansıdır, oradaki sinyal silinmemeli
-        let (mi, mq) = if self.zoom == 1 {
-            (self.ri.iter().sum::<f32>() / N as f32, self.rq.iter().sum::<f32>() / N as f32)
-        } else {
-            (0.0, 0.0)
-        };
+        let (mut mi, mut mq, mut ki, mut kq) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        if self.zoom == 1 {
+            for k in 0..N {
+                let s = (self.pos + k) % N;
+                let (w, t) = (self.win[k], mid(k));
+                mi += w * self.ri[s];
+                mq += w * self.rq[s];
+                ki += w * t * self.ri[s];
+                kq += w * t * self.rq[s];
+            }
+            mi /= self.win_sum;
+            mq /= self.win_sum;
+            ki /= self.win_tt;
+            kq /= self.win_tt;
+        }
         for k in 0..N {
             let s = (self.pos + k) % N;
             let r = self.rev[k] as usize;
-            self.re[r] = (self.ri[s] - mi) * self.win[k];
-            self.im[r] = (self.rq[s] - mq) * self.win[k];
+            self.re[r] = (self.ri[s] - mi - ki * mid(k)) * self.win[k];
+            self.im[r] = (self.rq[s] - mq - kq * mid(k)) * self.win[k];
         }
         // Yerinde, iteratif radix-2 FFT
         let mut len = 2;

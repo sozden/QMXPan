@@ -29,7 +29,6 @@ pub mod th {
     pub const SPEC_BG: u16 = rgb(0x0c1424);
     /// LO (veri yok) bÃ¶lgesi ve tarama Ã§izgileri
     pub const LO_BG: u16 = rgb(0x111a2c);
-    pub const LO_HATCH: u16 = rgb(0x26324a);
     /// CamgÃ¶beÄŸi zemin Ã¼stÃ¼ndeki koyu yazÄ±
     pub const ON_CY: u16 = rgb(0x00121a);
     /// Kehribar zemin Ã¼stÃ¼ndeki koyu yazÄ±
