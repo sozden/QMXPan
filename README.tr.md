@@ -33,7 +33,8 @@ Lite hiç WiFi başlatmaz. Bu sayede daha çok bellek boş kalır ve açılış 
 ## Gerekenler
 
 - I/Q modu olan (CAT komutu `Q9`) bir yazılım yüklü QRP Labs QMX ya da QMX+.
-- Waveshare **ESP32-S3-Touch-LCD-4.3** (16 MB flash / 8 MB PSRAM sürümü).
+- Waveshare **ESP32-S3-Touch-LCD-4.3** (8 MB PSRAM; 0.15.3 sürümünden itibaren hem 16 MB
+  hem eski 8 MB flash sürümü).
 - USB kablosu: kartın **USB OTG** portu QMX'in USB portuna bağlanır. Kartın diğer USB
   portu (UART) yalnız yazılım yüklemek için kullanılır.
 - Kart için 5 V besleme.
@@ -66,7 +67,7 @@ WiFi, çağrı işareti ve ayarlar korunur.
 ya da `qmxpan-lite-<sürüm>.bin` dosyasını indirip `0x0` adresine yazın:
 
 ```bash
-espflash write-bin 0x0 qmxpan-full-0.15.2.bin
+espflash write-bin 0x0 qmxpan-full-0.15.3.bin
 ```
 
 Bu tek parça imaj kayıtlı ayarları da siler.

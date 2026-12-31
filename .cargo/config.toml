@@ -5,7 +5,7 @@ target-dir = "D:/qpb"
 
 [target.xtensa-esp32s3-espidf]
 linker = "ldproxy"
-runner = "espflash flash --monitor --partition-table partitions.csv --flash-size 16mb"
+runner = "espflash flash --monitor --partition-table partitions.csv --flash-size 8mb"
 rustflags = ["--cfg", "espidf_time64"]
 
 [unstable]

@@ -16,7 +16,7 @@ if (-not $DerlemeYok) {
     cargo build --release
     if ($LASTEXITCODE -ne 0) { throw "Derleme başarısız" }
 }
-espflash save-image --chip esp32s3 --flash-size 16mb --partition-table partitions.csv $elf $bin
+espflash save-image --chip esp32s3 --flash-size 8mb --partition-table partitions.csv $elf $bin
 if ($LASTEXITCODE -ne 0) { throw "İmaj üretilemedi" }
 
 # İlk denemede kart 3 MB'lık OTA bölümünü silerken bağlantı bazen sıfırlanıyor;

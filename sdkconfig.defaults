@@ -1,5 +1,7 @@
-# Flash ve bölümler (modül N16R8: 16 MB flash, 8 MB octal PSRAM)
-CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# Flash ve bölümler (modül N16R8 ya da eski N8R8: 16 veya 8 MB flash, 8 MB octal PSRAM).
+# 8 MB seçilir: bölümler ilk 6,1 MB'a sığıyor; 16 MB yazılırsa 8 MB'lık kart açılışta
+# "Detected size smaller" hatasıyla durur. Büyük flash ise sorun çıkarmaz.
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 # CMake projesi derleme klasöründe çalıştığı için mutlak yol gerekiyor

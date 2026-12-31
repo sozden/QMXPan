@@ -42,11 +42,11 @@ $web = Join-Path $dist "web"
 #    NVS'e dokunmaz; güncellemede WiFi, çağrı işareti ve ayarlar korunur.
 function Pack($name) {
     $out = Join-Path $dist "qmxpan-$name-$ver.bin"
-    espflash save-image --chip esp32s3 --flash-size 16mb --merge --skip-padding `
+    espflash save-image --chip esp32s3 --flash-size 8mb --merge --skip-padding `
         --bootloader (Bootloader) --partition-table partitions.csv $elf $out
     if ($LASTEXITCODE -ne 0) { throw "Birleşik imaj üretilemedi ($name)" }
     $app = Join-Path $web "$name-app.bin"
-    espflash save-image --chip esp32s3 --flash-size 16mb --partition-table partitions.csv $elf $app
+    espflash save-image --chip esp32s3 --flash-size 8mb --partition-table partitions.csv $elf $app
     if ($LASTEXITCODE -ne 0) { throw "Uygulama imajı üretilemedi ($name)" }
     Copy-Item (Bootloader) (Join-Path $web "$name-bootloader.bin") -Force
 }
